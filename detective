@@ -1,0 +1,429 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+
+// --- CONSTANTES ---
+#define TAMANHO_TABELA 10  // Tamanho da Tabela Hash para Suspeitos
+#define MAX_PISTA_LEN 100
+#define MAX_NOME_LEN 50
+
+// --- ESTRUTURAS DE DADOS ---
+
+// Estrutura do Cômodo (Árvore Binária - Mapa)
+typedef struct Sala {
+    char nome[MAX_NOME_LEN];
+    struct Sala *esquerda;
+    struct Sala *direita;
+} Sala;
+
+// Estrutura do Nó de Pista Coletada (BST)
+typedef struct PistaNode {
+    char conteudo[MAX_PISTA_LEN];
+    struct PistaNode *esquerda;
+    struct PistaNode *direita;
+} PistaNode;
+
+// Estrutura do Item da Tabela Hash (Chave: Pista, Valor: Suspeito)
+typedef struct HashItem {
+    char pista[MAX_PISTA_LEN];
+    char suspeito[MAX_NOME_LEN];
+    struct HashItem *proximo; // Para tratamento de colisões (Encadeamento)
+} HashItem;
+
+// Tabela Hash (Array de Ponteiros para HashItem)
+HashItem *tabelaHash[TAMANHO_TABELA];
+
+// --- FUNÇÕES GERAIS DE UTILIDADE ---
+
+/**
+ * @brief Função hash simples (soma dos valores ASCII modulo tamanho da tabela).
+ * @param chave String (pista) a ser hasheada.
+ * @return Índice na tabela hash.
+ */
+int calcularHash(const char *chave) {
+    unsigned long int valor = 0;
+    int i = 0;
+    while (chave[i] != '\0') {
+        valor = valor + chave[i];
+        i++;
+    }
+    return valor % TAMANHO_TABELA;
+}
+
+// --- FUNÇÕES DA TABELA HASH (SUSPEITOS) ---
+
+/**
+ * @brief Insere uma nova associação pista/suspeito na tabela hash.
+ * * Lida com colisões usando encadeamento.
+ * @param pista A chave (conteúdo da pista).
+ * @param suspeito O valor (nome do suspeito).
+ */
+void inserirNaHash(const char *pista, const char *suspeito) {
+    int indice = calcularHash(pista);
+
+    // Cria o novo item
+    HashItem *novoItem = (HashItem*)malloc(sizeof(HashItem));
+    if (novoItem == NULL) {
+        perror("Erro ao alocar HashItem");
+        exit(EXIT_FAILURE);
+    }
+    strncpy(novoItem->pista, pista, MAX_PISTA_LEN - 1);
+    novoItem->pista[MAX_PISTA_LEN - 1] = '\0';
+    strncpy(novoItem->suspeito, suspeito, MAX_NOME_LEN - 1);
+    novoItem->suspeito[MAX_NOME_LEN - 1] = '\0';
+    novoItem->proximo = NULL;
+
+    // Inserção com encadeamento
+    if (tabelaHash[indice] == NULL) {
+        tabelaHash[indice] = novoItem;
+    } else {
+        novoItem->proximo = tabelaHash[indice];
+        tabelaHash[indice] = novoItem;
+    }
+}
+
+/**
+ * @brief Consulta o suspeito correspondente a uma pista na tabela hash.
+ * @param pista O conteúdo da pista (chave).
+ * @return O nome do suspeito ou NULL se não for encontrado.
+ */
+const char* encontrarSuspeito(const char *pista) {
+    int indice = calcularHash(pista);
+    HashItem *atual = tabelaHash[indice];
+
+    while (atual != NULL) {
+        if (strcmp(atual->pista, pista) == 0) {
+            return atual->suspeito;
+        }
+        atual = atual->proximo;
+    }
+    return NULL; // Pista não encontrada
+}
+
+/**
+ * @brief Libera a memória alocada para a tabela hash.
+ */
+void liberarHash() {
+    for (int i = 0; i < TAMANHO_TABELA; i++) {
+        HashItem *atual = tabelaHash[i];
+        while (atual != NULL) {
+            HashItem *proximo = atual->proximo;
+            free(atual);
+            atual = proximo;
+        }
+        tabelaHash[i] = NULL;
+    }
+}
+
+// --- FUNÇÕES DA ÁRVORE DE SALAS (MAPA) ---
+
+/**
+ * @brief Cria dinamicamente um cômodo com nome.
+ * @param nome O nome da sala.
+ * @return Um ponteiro para a nova sala.
+ */
+Sala* criarSala(const char *nome) {
+    Sala *novaSala = (Sala*)malloc(sizeof(Sala));
+    if (novaSala == NULL) {
+        perror("Erro ao alocar Sala");
+        exit(EXIT_FAILURE);
+    }
+    strncpy(novaSala->nome, nome, MAX_NOME_LEN - 1);
+    novaSala->nome[MAX_NOME_LEN - 1] = '\0';
+    novaSala->esquerda = NULL;
+    novaSala->direita = NULL;
+    return novaSala;
+}
+
+/**
+ * @brief Libera a memória alocada dinamicamente para a árvore de salas (mapa).
+ */
+void liberarMapa(Sala *sala) {
+    if (sala == NULL) return;
+    liberarMapa(sala->esquerda);
+    liberarMapa(sala->direita);
+    free(sala);
+}
+
+
+// --- FUNÇÕES DA BST DE PISTAS ---
+
+/**
+ * @brief Cria um novo nó para a árvore de pistas.
+ */
+PistaNode* criarPistaNode(const char *conteudo) {
+    PistaNode *novoNode = (PistaNode*)malloc(sizeof(PistaNode));
+    if (novoNode == NULL) {
+        perror("Erro ao alocar PistaNode");
+        exit(EXIT_FAILURE);
+    }
+    strncpy(novoNode->conteudo, conteudo, MAX_PISTA_LEN - 1);
+    novoNode->conteudo[MAX_PISTA_LEN - 1] = '\0';
+    novoNode->esquerda = NULL;
+    novoNode->direita = NULL;
+    return novoNode;
+}
+
+/**
+ * @brief Insere a pista coletada na Árvore Binária de Busca (BST) de forma ordenada.
+ * * @param raiz O nó raiz da BST.
+ * * @param conteudo O texto da pista.
+ * @return O novo nó raiz da BST.
+ */
+PistaNode* inserirPista(PistaNode *raiz, const char *conteudo) {
+    if (raiz == NULL) {
+        return criarPistaNode(conteudo);
+    }
+
+    int comparacao = strcmp(conteudo, raiz->conteudo);
+
+    if (comparacao < 0) {
+        raiz->esquerda = inserirPista(raiz->esquerda, conteudo);
+    } else if (comparacao > 0) {
+        raiz->direita = inserirPista(raiz->direita, conteudo);
+    }
+    // Ignora se for igual (comparacao == 0) para evitar duplicatas
+
+    return raiz;
+}
+
+/**
+ * @brief Exibe todas as pistas coletadas em ordem alfabética (In Order Traversal).
+ * @param raiz O nó raiz da BST.
+ */
+void exibirPistas(PistaNode *raiz) {
+    if (raiz != NULL) {
+        exibirPistas(raiz->esquerda);
+        printf("- %s\n", raiz->conteudo);
+        exibirPistas(raiz->direita);
+    }
+}
+
+/**
+ * @brief Libera a memória alocada dinamicamente para a BST de pistas.
+ */
+void liberarPistas(PistaNode *raiz) {
+    if (raiz == NULL) return;
+    liberarPistas(raiz->esquerda);
+    liberarPistas(raiz->direita);
+    free(raiz);
+}
+
+// --- LÓGICA DO JOGO ---
+
+/**
+ * @brief Obtém a pista estática associada a um cômodo (lógica codificada).
+ * @param nomeSala O nome da sala atual.
+ * @return A pista ou uma string vazia ("") se não houver.
+ */
+const char* obterPistaPorSala(const char *nomeSala) {
+    if (strcmp(nomeSala, "Hall de Entrada") == 0) return "Um pedaço de papel com cheiro de lavanda."; // Suspeito: Sra. Penelope
+    if (strcmp(nomeSala, "Biblioteca") == 0) return "Uma luva de couro preta rasgada."; // Suspeito: Mordomo Alfred
+    if (strcmp(nomeSala, "Sala de Jantar") == 0) return "Impressão de sapato no carpete."; // Suspeito: Dr. Julius
+    if (strcmp(nomeSala, "Escritório") == 0) return "Um mapa incompleto do cofre."; // Suspeito: Sr. Edward
+    if (strcmp(nomeSala, "Porão") == 0) return "Um diário com a letra 'P'."; // Suspeito: Sra. Penelope
+    if (strcmp(nomeSala, "Quarto Principal") == 0) return "Uma chave mestra caída na cama."; // Suspeito: Dr. Julius
+    return ""; // Sem pista
+}
+
+
+/**
+ * @brief Controla a navegação interativa pela árvore de salas e coleta de pistas.
+ * @param hall O ponteiro para o Hall de Entrada.
+ * @param bstRaiz O ponteiro para a raiz da BST de pistas (passado por referência).
+ */
+void explorarSalas(Sala *hall, PistaNode **bstRaiz) {
+    if (hall == NULL) {
+        printf("Mapa da mansão vazio.\n");
+        return;
+    }
+
+    Sala *salaAtual = hall;
+    char escolha;
+
+    printf("\n--- 🔎 DETECTIVE QUEST: EXPLORAÇÃO E COLETAS ---\n");
+    
+    while (1) {
+        printf("\n== VOCÊ ESTÁ EM: **%s** ==\n", salaAtual->nome);
+
+        // Verifica e coleta pista
+        const char *pista = obterPistaPorSala(salaAtual->nome);
+        
+        if (strlen(pista) > 0) {
+            printf("[PISTA ENCONTRADA]: \"%s\"\n", pista);
+            
+            // Adiciona à BST para armazenamento ordenado
+            *bstRaiz = inserirPista(*bstRaiz, pista);
+            printf(">>> Pista coletada e registrada! <<<\n");
+            
+            // Limpa a pista da sala para não ser coletada de novo (simulação)
+            // Nota: Isso não é necessário se 'obterPistaPorSala' for a única fonte,
+            // mas ajuda a manter a semântica de "coleta" única.
+            // Para simplificação, confiaremos que a BST lida com duplicatas.
+            
+        } else {
+             printf("[ Sem novas pistas neste cômodo. ]\n");
+        }
+
+        // Opções de Navegação
+        printf("\nEscolha o próximo caminho:\n");
+        int tem_caminho = 0;
+        
+        if (salaAtual->esquerda != NULL) {
+            printf("  (e) Esquerda -> %s\n", salaAtual->esquerda->nome);
+            tem_caminho = 1;
+        }
+        if (salaAtual->direita != NULL) {
+            printf("  (d) Direita -> %s\n", salaAtual->direita->nome);
+            tem_caminho = 1;
+        }
+        
+        printf("  (s) Sair da exploração e iniciar acusação\n");
+        printf("Sua escolha: ");
+        
+        if (scanf(" %c", &escolha) != 1) {
+            while(getchar() != '\n'); 
+            printf("Escolha inválida. Tente novamente.\n");
+            continue;
+        }
+
+        escolha = tolower(escolha);
+        while(getchar() != '\n'); // Limpa buffer
+
+        // Processamento da Escolha
+        if (escolha == 's') {
+            printf("\nOpção de saída escolhida. Preparando para o julgamento!\n");
+            break;
+        } else if (escolha == 'e') {
+            if (salaAtual->esquerda != NULL) {
+                salaAtual = salaAtual->esquerda;
+            } else {
+                printf("Caminho 'esquerda' bloqueado ou inexistente.\n");
+            }
+        } else if (escolha == 'd') {
+            if (salaAtual->direita != NULL) {
+                salaAtual = salaAtual->direita;
+            } else {
+                printf("Caminho 'direita' bloqueado ou inexistente.\n");
+            }
+        } else {
+            printf("Opção desconhecida. Use 'e', 'd' ou 's'.\n");
+        }
+    }
+}
+
+/**
+ * @brief Conta recursivamente quantas pistas na BST apontam para o suspeito acusado.
+ * @param raiz O nó raiz da BST.
+ * @param acusado O nome do suspeito sob investigação.
+ * @param contador Ponteiro para a contagem de pistas.
+ */
+void contarPistasPorSuspeito(PistaNode *raiz, const char *acusado, int *contador) {
+    if (raiz != NULL) {
+        contarPistasPorSuspeito(raiz->esquerda, acusado, contador);
+        
+        // Verifica a pista atual
+        const char *suspeitoApontado = encontrarSuspeito(raiz->conteudo);
+        if (suspeitoApontado != NULL && strcmp(suspeitoApontado, acusado) == 0) {
+            (*contador)++;
+            printf("  ✅ Pista encontrada: \"%s\"\n", raiz->conteudo);
+        }
+
+        contarPistasPorSuspeito(raiz->direita, acusado, contador);
+    }
+}
+
+/**
+ * @brief Conduz à fase de julgamento final: acusa um suspeito e verifica a evidência.
+ * @param bstRaiz O ponteiro para a raiz da BST de pistas.
+ */
+void verificarSuspeitoFinal(PistaNode *bstRaiz) {
+    char acusado[MAX_NOME_LEN];
+    int pistasAcusacao = 0;
+
+    printf("\n============================================\n");
+    printf("        📜 JULGAMENTO E ACUSAÇÃO 📜         \n");
+    printf("============================================\n");
+
+    if (bstRaiz == NULL) {
+        printf("ATENÇÃO: Nenhuma pista foi coletada. O caso não pode ser fechado.\n");
+        return;
+    }
+
+    printf("Pistas Coletadas (em ordem alfabética):\n");
+    exibirPistas(bstRaiz);
+
+    printf("\nCom base nas evidências, quem você acusa? (Digite o nome completo):\n");
+    printf("Suspeitos (Exemplos): Sra. Penelope, Mordomo Alfred, Dr. Julius, Sr. Edward\n");
+    printf("Acusação: ");
+    
+    if (scanf(" %49[^\n]", acusado) != 1) {
+        printf("Entrada inválida. Julgamento encerrado.\n");
+        return;
+    }
+    
+    // Contagem de pistas que suportam a acusação
+    printf("\nAnalisando as evidências contra **%s**...\n", acusado);
+    contarPistasPorSuspeito(bstRaiz, acusado, &pistasAcusacao);
+    
+    printf("\n--- VEREDICTO ---\n");
+    printf("Número de pistas contra **%s**: %d\n", acusado, pistasAcusacao);
+
+    // Requisito: Verificar se, pelo menos, duas pistas sustentam a acusação
+    if (pistasAcusacao >= 2) {
+        printf("\n🎉 SUCESSO! 🎉\n");
+        printf("As %d pistas coletadas são suficientes para incriminar %s. O mistério está resolvido!\n", pistasAcusacao, acusado);
+    } else {
+        printf("\n❌ FRACASSO! ❌\n");
+        printf("A acusação contra %s requer no mínimo 2 pistas. O caso permanece aberto.\n", acusado);
+    }
+}
+
+// --- FUNÇÃO PRINCIPAL (MAIN) ---
+
+int main() {
+    // 1. Inicialização e Configuração da Tabela Hash (Suspeitos)
+    memset(tabelaHash, 0, sizeof(tabelaHash));
+
+    // Associações Pista -> Suspeito (Hash Fixo)
+    inserirNaHash("Um pedaço de papel com cheiro de lavanda.", "Sra. Penelope");
+    inserirNaHash("Uma luva de couro preta rasgada.", "Mordomo Alfred");
+    inserirNaHash("Impressão de sapato no carpete.", "Dr. Julius");
+    inserirNaHash("Um mapa incompleto do cofre.", "Sr. Edward");
+    inserirNaHash("Um diário com a letra 'P'.", "Sra. Penelope");
+    inserirNaHash("Uma chave mestra caída na cama.", "Dr. Julius");
+    
+    // 2. Montagem da Árvore Binária (Mapa da Mansão)
+    
+    // Sala *criarSala(const char *nome)
+    Sala *hall = criarSala("Hall de Entrada");
+    
+    hall->esquerda = criarSala("Sala de Estar");
+    hall->direita = criarSala("Cozinha");
+    
+    hall->esquerda->esquerda = criarSala("Biblioteca");
+    hall->esquerda->direita = criarSala("Sala de Jantar");
+    
+    hall->direita->esquerda = criarSala("Jardim de Inverno");
+    hall->direita->direita = criarSala("Escritório");
+    
+    hall->esquerda->esquerda->esquerda = criarSala("Quarto Principal");
+    hall->direita->direita->esquerda = criarSala("Porão");
+    
+    // 3. Inicialização da BST de Pistas
+    PistaNode *pistasColetadas = NULL;
+
+    // 4. Início da Exploração
+    explorarSalas(hall, &pistasColetadas);
+    
+    // 5. Julgamento Final
+    verificarSuspeitoFinal(pistasColetadas);
+    
+    // 6. Limpeza de Memória
+    liberarMapa(hall);
+    liberarPistas(pistasColetadas);
+    liberarHash();
+
+    return 0;
+}
